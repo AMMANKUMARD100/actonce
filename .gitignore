@@ -1,0 +1,38 @@
+# Dependencies & build outputs
+node_modules/
+.node_modules.lock
+dist/
+.output/
+.vercel/
+.vinxi/
+.nitro/
+.tanstack/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+client_secret*.json
+
+# Local databases & logs
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+pglite/
+pgdata/
+
+# Workspace artifacts / internal metadata
+.grok/
+artifacts/
+attachments/
+screenshots/
+
+# OS files
+.DS_Store
+Thumbs.db
