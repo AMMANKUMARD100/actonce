@@ -1,17 +1,17 @@
 import { createHash, randomBytes } from "node:crypto";
 
-import { getSql, type Sql } from "@/lib/db";
+import { getSql, type Sql } from "../db.ts";
 import {
   canonicalEmail,
   canonicalPayment,
   type EmailInput,
   type PaymentInput,
-} from "@/lib/actonce/canon";
+} from "./canon.ts";
 import {
   analyzeEmail,
   compareEmails,
   type EmailAnalysis,
-} from "@/lib/actonce/email-nlp";
+} from "./email-nlp.ts";
 import {
   buildGmailAuthUrl,
   disconnectGmail,
@@ -20,7 +20,11 @@ import {
   getGmailConnection,
   getGmailStatus,
   sendViaGmail,
-} from "@/lib/actonce/gmail.server";
+} from "./gmail.server.ts";
+import {
+  checkGatewayConnectivity,
+  getTrueFoundryStatus,
+} from "./truefoundry.server.ts";
 import type {
   ActionView,
   DriftMode,
@@ -33,7 +37,7 @@ import type {
   PaymentView,
   Receipt,
   ScheduledEmailView,
-} from "@/lib/actonce/types";
+} from "./types.ts";
 
 const LEASE_SEC = 20;
 
@@ -370,10 +374,12 @@ async function snapshot(sql: Sql, labId: string): Promise<LedgerState> {
   };
 
   const gmail = await getGmailStatus(sql, labId);
+  const truefoundry = getTrueFoundryStatus();
 
   return {
     lab: labView,
     gmail,
+    truefoundry,
     actions: actionViews,
     payments: payments.map(
       (row): PaymentView => ({
@@ -1255,18 +1261,46 @@ async function processDueScheduledEmails(sql: Sql, labId: string): Promise<void>
     intent_ref: string;
   }>`
     update scheduled_emails
-    set status = 'SENT'
+    set status = 'SENDING'
     where lab_id = ${labId}
       and status = 'SCHEDULED'
       and scheduled_for <= now()
     returning id, action_id, recipient, subject, message, intent_ref
   `;
 
+  const conn = await getGmailConnection(sql, labId);
+  const sender = conn?.email ?? "agent@actonce.local";
+
   for (const item of due) {
+    // Recheck relevant sent-email history before execution to prevent duplicates
+    const analysis = analyzeEmail({
+      sender,
+      recipient: item.recipient,
+      subject: item.subject,
+      message: item.message,
+    });
+    const dup = await findEmailDuplicate(sql, labId, item.action_id, analysis);
+    if (dup) {
+      await sql`
+        update scheduled_emails set status = 'CANCELLED' where id = ${item.id}
+      `;
+      await log(
+        sql,
+        labId,
+        item.action_id,
+        "EMAIL",
+        "reject",
+        "warn",
+        `Scheduled send cancelled at execution time: duplicate of ${dup.row.action_id} (${dup.cmp.reason}).`,
+      );
+      continue;
+    }
+
     const res = await runPrepared(
       labId,
       item.action_id,
       prepareEmail({
+        sender,
         recipient: item.recipient,
         subject: item.subject,
         message: item.message,
@@ -1275,7 +1309,7 @@ async function processDueScheduledEmails(sql: Sql, labId: string): Promise<void>
       0,
       true,
     );
-    const emailId = res.outcome.result?.email_id ?? null;
+    const emailId = res.outcome.result?.gmail_message_id ?? res.outcome.result?.email_id ?? null;
     await sql`
       update scheduled_emails
       set sent_email_id = ${emailId},
@@ -1382,6 +1416,62 @@ export async function cancelScheduledEmail(labId: string, scheduleId: string): P
     where lab_id = ${labId} and id = ${scheduleId} and status = 'SCHEDULED'
   `;
   return snapshot(sql, labId);
+}
+
+export async function editScheduledEmail(
+  labId: string,
+  scheduleId: string,
+  patch: { scheduledFor?: string; subject?: string; message?: string },
+): Promise<LedgerState> {
+  const sql = await getSql();
+  await ensureLab(sql, labId);
+  const rows = await sql<{
+    id: string;
+    action_id: string;
+    recipient: string;
+    subject: string;
+    message: string;
+    scheduled_for: Date | string;
+    status: string;
+  }>`
+    select id, action_id, recipient, subject, message, scheduled_for, status
+    from scheduled_emails
+    where lab_id = ${labId} and id = ${scheduleId}
+    limit 1
+  `;
+  const row = rows[0];
+  if (!row || row.status !== "SCHEDULED") {
+    throw new Error("Only pending SCHEDULED emails can be edited.");
+  }
+
+  const nextSubject = patch.subject?.trim() || row.subject;
+  const nextMessage = patch.message?.trim() || row.message;
+  const nextDate = patch.scheduledFor ? new Date(patch.scheduledFor) : new Date(row.scheduled_for);
+  if (Number.isNaN(nextDate.getTime())) {
+    throw new Error("Invalid scheduled date/time.");
+  }
+
+  await sql`
+    update scheduled_emails
+    set subject = ${nextSubject},
+        message = ${nextMessage},
+        scheduled_for = ${nextDate.toISOString()}
+    where lab_id = ${labId} and id = ${scheduleId} and status = 'SCHEDULED'
+  `;
+  await log(
+    sql,
+    labId,
+    row.action_id,
+    "EMAIL",
+    "execute",
+    "info",
+    `Scheduled email updated for ${nextDate.toISOString()} (${nextSubject}).`,
+  );
+  return snapshot(sql, labId);
+}
+
+export async function testTrueFoundryGateway() {
+  return checkGatewayConnectivity();
 }
 
 export async function chargeUnprotected(labId: string, input: PaymentInput): Promise<MutationResult> {

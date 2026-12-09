@@ -97,6 +97,34 @@ export const cancelScheduledEmailFn = createServerFn({ method: "POST" })
     return cancelScheduledEmail(data.labId, data.scheduleId);
   });
 
+export const editScheduledEmailFn = createServerFn({ method: "POST" })
+  .validator((input: unknown) =>
+    parse(
+      z.object({
+        labId,
+        scheduleId: z.string().min(1),
+        scheduledFor: z.string().optional(),
+        subject: z.string().optional(),
+        message: z.string().optional(),
+      }),
+      input,
+    ),
+  )
+  .handler(async ({ data }) => {
+    const { editScheduledEmail } = await import("./engine.server");
+    return editScheduledEmail(data.labId, data.scheduleId, {
+      scheduledFor: data.scheduledFor,
+      subject: data.subject,
+      message: data.message,
+    });
+  });
+
+export const testTrueFoundryFn = createServerFn({ method: "POST" })
+  .handler(async () => {
+    const { testTrueFoundryGateway } = await import("./engine.server");
+    return testTrueFoundryGateway();
+  });
+
 export const getGmailAuthUrlFn = createServerFn({ method: "POST" })
   .validator((input: unknown) => parse(z.object({ labId, redirectUri: z.string().url() }), input))
   .handler(async ({ data }) => {

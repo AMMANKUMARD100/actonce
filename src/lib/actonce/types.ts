@@ -79,6 +79,12 @@ export type GmailStatusView = {
   expiresAt: string | null;
 };
 
+export type TrueFoundryStatusView = {
+  configured: boolean;
+  model: string | null;
+  baseUrlConfigured: boolean;
+};
+
 export type ScheduledEmailView = {
   id: string;
   actionId: string;
@@ -118,6 +124,7 @@ export type LabView = {
 export type LedgerState = {
   lab: LabView;
   gmail: GmailStatusView;
+  truefoundry?: TrueFoundryStatusView;
   actions: ActionView[];
   payments: PaymentView[];
   emails: EmailView[];

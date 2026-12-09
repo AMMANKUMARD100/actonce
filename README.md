@@ -23,6 +23,24 @@
 - **Backend**: TypeScript, TanStack Server Functions, PostgreSQL (`pg` / `@electric-sql/pglite`)
 - **Email Delivery**: Google OAuth 2.0 + Gmail API (`users.messages.send`)
 
+## TrueFoundry AI Gateway & Agentic Architecture
+
+ActOnce integrates **TrueFoundry AI Gateway** (`src/lib/actonce/truefoundry.server.ts`) as the centralized model access layer and orchestrates three specialized agents (`src/lib/actonce/agents.server.ts`):
+
+1. **Payment Protection Agent**: Classifies core product categories (e.g., `Dell Laptop` & `Lenovo Laptop` → `laptop`), checks amounts/pending/uncertain transactions, and returns structured risk assessments.
+2. **Email Duplicate Detection Agent**: Compares sender, recipient, semantic purpose, dates/times, and entities (invoices/transaction IDs) to flag true duplicates while avoiding false positives.
+3. **Intelligent Email Scheduler Agent**: Supports `SCHEDULED`, `SENDING`, `SENT`, `FAILED`, and `CANCELLED` states, editing/cancelling scheduled emails, duplicate checks before scheduling, and duplicate rechecks before Gmail execution.
+4. **MCP Server** (`src/lib/actonce/mcp-server.ts`): Exposes controlled ActOnce tools via Model Context Protocol (JSON-RPC 2.0) with Zod input validation and optional `ACTONCE_MCP_TOKEN` authorization.
+
+### TrueFoundry Environment Variables
+
+```powershell
+$env:TFY_GATEWAY_BASE_URL="https://gateway.truefoundry.ai"
+$env:TFY_API_TOKEN="your-truefoundry-api-token"
+$env:TFY_MODEL="openai-main/gpt-4o-mini"
+$env:ACTONCE_MCP_TOKEN="optional-mcp-bearer-token"
+```
+
 ## Local Setup (Windows PowerShell)
 
 1. **Install dependencies:**

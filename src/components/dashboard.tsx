@@ -24,6 +24,7 @@ import {
   cancelScheduledEmailFn,
   completeAction,
   disconnectGmailFn,
+  editScheduledEmailFn,
   exchangeGmailCodeFn,
   getGmailAuthUrlFn,
   getState,
@@ -382,6 +383,11 @@ export function Dashboard() {
           <span className={`inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm ${offline ? "bg-copper/15 text-copper" : "bg-seal/15 text-seal"}`}>
             <span className={`size-2 rounded-full ${offline ? "bg-copper" : "bg-seal animate-pulse"}`} />
             {offline ? "Ledger unreachable" : lab ? "Ledger live" : "Opening lab"}
+          </span>
+          <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs ${state?.truefoundry?.configured ? "border-seal/40 bg-seal/10 text-seal" : "border-line bg-surface text-muted"}`}>
+            {state?.truefoundry?.configured
+              ? `TrueFoundry: ${state.truefoundry.model}`
+              : "TrueFoundry: Deterministic fallback"}
           </span>
           <button
             type="button"
@@ -1217,16 +1223,40 @@ export function Dashboard() {
                         <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
                           <span>{new Date(item.scheduledFor).toLocaleString()}</span>
                           {item.status === "SCHEDULED" ? (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                void run(async () => labId && cancelScheduledEmailFn({ data: { labId, scheduleId: item.id } }))
-                              }
-                              className="text-copper hover:underline disabled:opacity-50"
-                            >
-                              Cancel
-                            </button>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  const nextTime = window.prompt(
+                                    "Enter new scheduled date & time (YYYY-MM-DD HH:MM):",
+                                    new Date(item.scheduledFor).toISOString().slice(0, 16).replace("T", " "),
+                                  );
+                                  if (!nextTime) return;
+                                  const parsed = new Date(nextTime.replace(" ", "T"));
+                                  if (Number.isNaN(parsed.getTime())) return;
+                                  void run(async () =>
+                                    labId &&
+                                    editScheduledEmailFn({
+                                      data: { labId, scheduleId: item.id, scheduledFor: parsed.toISOString() },
+                                    }),
+                                  );
+                                }}
+                                className="text-seal hover:underline disabled:opacity-50"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void run(async () => labId && cancelScheduledEmailFn({ data: { labId, scheduleId: item.id } }))
+                                }
+                                className="text-copper hover:underline disabled:opacity-50"
+                              >
+                                Cancel
+                              </button>
+                            </div>
                           ) : null}
                         </div>
                       </li>
